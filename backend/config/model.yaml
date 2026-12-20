@@ -1,0 +1,71 @@
+# Модель этапа 2 (шаг 4). Всё здесь - стартовые ДОПУЩЕНИЯ, а не факты.
+common:
+  scenario_delta: 0.2        # пессимист/оптимист: +-20% к доле рынка и среднему чеку
+  d_min_m: 50                # ближе этого конкурент считается стоящим в 50 м (чтобы 1/d^beta не взрывался)
+  max_share: 0.6             # потолок доли рынка в базовом сценарии
+  income_elasticity: 0.5     # как сильно доход района двигает спрос (если нет в категории)
+  magnet_ref_count: 3        # столько магнитов в радиусе = максимум шкалы
+  min_pop_r: 300             # фильтр: меньше жителей в радиусе - ячейка отбрасывается
+  min_sep_m: 1000            # минимальное расстояние между зонами топ-5
+  own_min_dist_m: 300        # не ближе к своим текущим точкам
+categories:
+  food:
+    target_share: 0.35       # s: доля жителей, которые ходят в такие места
+    visits_pm: 3             # визитов на человека в месяц
+    beta: 1.5                # чувствительность к расстоянию
+    new_ref_frac: 0.33       # типичное расстояние клиента до новой точки = доля от радиуса
+    access_gain: 0.6         # насколько доступность двигает выручку (0 = не влияет)
+    magnet_gain: 0.5         # максимальная прибавка спроса от магнитов
+    income_elasticity: 0.5
+    cluster: {type: bell, gain: 0.25, n_opt: 4, drop: 1.5, floor: 0.6}
+    capacity_defaults: {seats: 30, turns_per_day: 3, days: 30}
+  shops:
+    target_share: 0.8
+    visits_pm: 8
+    beta: 2.0
+    new_ref_frac: 0.33
+    access_gain: 0.3
+    magnet_gain: 0.3
+    income_elasticity: 0.3
+    cluster: {type: none}
+    capacity_defaults: {checks_per_m2_day: 3, days: 30}
+  pharmacy:
+    target_share: 0.6
+    visits_pm: 1.5
+    beta: 1.8
+    new_ref_frac: 0.33
+    access_gain: 0.4
+    magnet_gain: 0.6
+    income_elasticity: 0.5
+    cluster: {type: bell, gain: 0.15, n_opt: 2, drop: 1.5, floor: 0.6}
+    capacity_defaults: {tills: 2, checks_per_till_day: 120, days: 30}
+  beauty:
+    target_share: 0.25       # женщины 18-55 как доля населения
+    visits_pm: 0.8
+    beta: 1.2
+    new_ref_frac: 0.5
+    access_gain: 0.4
+    magnet_gain: 0.3
+    income_elasticity: 0.8
+    cluster: {type: bell, gain: 0.15, n_opt: 3, drop: 1.5, floor: 0.6}
+    capacity_defaults: {chairs: 4, hours_per_day: 9, utilization: 0.6, days: 30}   # чек = за один час работы кресла
+  clinics:
+    target_share: 0.5
+    visits_pm: 0.3
+    beta: 0.8
+    new_ref_frac: 0.5
+    access_gain: 0.3
+    magnet_gain: 0.4
+    income_elasticity: 0.8
+    cluster: {type: none}
+    capacity_defaults: {rooms: 3, visits_per_room_day: 14, days: 26}
+  education:
+    target_share: 0.15       # дети нужного возраста как доля населения
+    visits_pm: 1             # плата раз в месяц, чек = плата в месяц
+    beta: 0.8
+    new_ref_frac: 0.5
+    access_gain: 0.0
+    magnet_gain: 0.1
+    income_elasticity: 0.5
+    cluster: {type: none}
+    capacity_defaults: {groups: 6, group_size: 12}

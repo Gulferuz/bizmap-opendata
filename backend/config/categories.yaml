@@ -1,0 +1,47 @@
+# Настройки этапа 2. Всё, что придётся угадывать, живёт здесь.
+# Значения - стартовые ДОПУЩЕНИЯ, а не факты. Правьте под вашу задачу.
+assumptions:
+  # слои, где дубли (остановка = точка + платформа) склеиваются, если ближе N метров
+  dedup_m:
+    tr_bus: 20
+  access:                    # индекс доступности 0-1
+    bus_radius_m: 400
+    bus_ref_count: 4         # столько остановок в радиусе = максимум шкалы
+    metro_max_m: 1500        # дальше этого метро не даёт баллов
+    w_bus: 0.6
+    w_metro: 0.4
+  parking_radius_m: 300
+
+# radius_m и competitor_layer используются шагом 3.
+# magnets (веса) используются шагом 4 (модель), здесь только перечень слоёв.
+categories:
+  food:
+    title: Кафе и рестораны
+    radius_m: 400
+    competitor_layer: comp_food
+    magnets: {mag_daytime: 1.0, mag_anchors: 0.5}
+  shops:
+    title: Магазины
+    radius_m: 500
+    competitor_layer: comp_shops
+    magnets: {mag_anchors: 0.5, mag_daytime: 0.3}
+  pharmacy:
+    title: Аптеки
+    radius_m: 500
+    competitor_layer: comp_pharmacy
+    magnets: {mag_medical: 1.0, mag_daytime: 0.3}
+  beauty:
+    title: Салоны красоты
+    radius_m: 800
+    competitor_layer: comp_beauty
+    magnets: {mag_daytime: 0.5, mag_anchors: 0.5}
+  clinics:
+    title: Частные клиники
+    radius_m: 1500
+    competitor_layer: comp_clinics
+    magnets: {mag_medical: 0.5}
+  education:
+    title: Образовательные центры
+    radius_m: 1500
+    competitor_layer: comp_education
+    magnets: {mag_daytime: 0.5}
