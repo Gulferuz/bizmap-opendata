@@ -6,14 +6,26 @@
 
 POST /api/recommend   этап 2: топ-5 зон
 POST /api/financing   этап 3: подбор финансирования под выбранную зону
+
+Что изменено по сравнению с первой версией:
+  - avg_check и investment теперь обязательные: если фронт их не прислал (или
+    прислал под другим названием), будет ошибка 422, а не молчаливая подстановка
+    значений по умолчанию (из-за неё результат всегда был одинаковым);
+  - названия полей приводятся к каноническим (averageCheck, rent, payroll ... ),
+    см. _ALIASES;
+  - числа в виде строк ("60 000") и проценты (65 вместо 0.65) разбираются;
+  - всё, что пришло, печатается в консоль сервера, а лишние поля возвращаются
+    в ответе в ключе ignored_fields.
 """
 import importlib.util
+import json
 import os
+import re
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 app = FastAPI()
 app.add_middleware(
@@ -40,13 +52,13 @@ fin06 = _load("06_financing.py", "fin06")
 # ---------------------------------------------------------------- этап 2
 class RecommendRequest(BaseModel):
     category: str = "pharmacy"
-    avg_check: float = 60000
+    avg_check: float                      # обязательное: без значений по умолчанию
+    investment: float                     # обязательное
     area_m2: Optional[float] = None
     rent_month: Optional[float] = None
     fot_month: Optional[float] = None
     other_fixed_month: Optional[float] = None
     var_share: Optional[float] = None
-    investment: float = 300_000_000
     top_n: int = 5
     # необязательно: свои текущие точки [[lat, lon], ...] (считаются конкурентами)
     own_points: Optional[list[list[float]]] = None
@@ -65,14 +77,83 @@ class RecommendRequest(BaseModel):
     group_size: Optional[float] = None            # education
 
 
+def _norm(s):
+    return re.sub(r"[^a-z0-9]", "", str(s).lower())
+
+
+# вариант названия (без регистра, без _ и -) -> каноническое поле
+_ALIASES = {
+    "check": "avg_check", "averagecheck": "avg_check", "avgbill": "avg_check",
+    "averagebill": "avg_check", "bill": "avg_check", "ticket": "avg_check",
+    "averageticket": "avg_check",
+    "area": "area_m2", "areasqm": "area_m2", "squaremeters": "area_m2", "sqm": "area_m2",
+    "rent": "rent_month", "monthlyrent": "rent_month",
+    "fot": "fot_month", "payroll": "fot_month", "salaries": "fot_month",
+    "payrollmonth": "fot_month", "staffcost": "fot_month", "staffcosts": "fot_month",
+    "otherfixed": "other_fixed_month", "otherexpenses": "other_fixed_month",
+    "variableshare": "var_share", "variablecosts": "var_share",
+    "variablecostshare": "var_share", "varcosts": "var_share",
+    "invest": "investment", "investments": "investment", "capital": "investment",
+    "capex": "investment", "startupcost": "investment", "startupcosts": "investment",
+    "budget": "investment",
+    "topn": "top_n", "ownpoints": "own_points", "currentpoints": "own_points",
+}
+_CANON = list(RecommendRequest.model_fields)
+_FIELD_BY_KEY = {_norm(c): c for c in _CANON}
+_FIELD_BY_KEY.update(_ALIASES)
+# доли: если пришло 65, а не 0.65, считаем, что это проценты
+_SHARE_FIELDS = {"var_share", "utilization"}
+
+
+def _to_number(v):
+    if isinstance(v, str):
+        t = v.replace("\u00a0", "").replace(" ", "")
+        try:
+            return float(t)
+        except ValueError:
+            return v
+    return v
+
+
+def _normalize_payload(raw):
+    """Приводит тело запроса к каноническим названиям. Возвращает (данные, проигнорированные)."""
+    clean, ignored = {}, []
+    for key, value in (raw or {}).items():
+        field = _FIELD_BY_KEY.get(_norm(key))
+        if field is None:
+            ignored.append(key)
+            continue
+        if field not in ("category", "own_points"):
+            value = _to_number(value)
+        if field in _SHARE_FIELDS and isinstance(value, (int, float)) and 1 < value <= 100:
+            value = value / 100
+        clean[field] = value
+    return clean, ignored
+
+
 @app.post("/api/recommend")
-def get_recommendations(req: RecommendRequest):
+def get_recommendations(payload: dict = Body(...)):
+    clean, ignored = _normalize_payload(payload)
+    print("ПРИШЛО С ФРОНТА:", payload, "\n  -> приведено:", clean,
+          "\n  -> проигнорировано:", ignored, flush=True)
+    try:
+        req = RecommendRequest(**clean)
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail={
+            "error": "неверный или неполный ввод",
+            "problems": json.loads(e.json()),
+            "ignored_fields": ignored,
+            "hint": "обязательные поля: avg_check, investment",
+        })
     user_input = req.model_dump(exclude={"category", "top_n", "own_points"}, exclude_none=True)
     own = [tuple(p) for p in req.own_points] if req.own_points else None
     try:
-        return sel05.recommend(req.category, user_input, own_points=own, top_n=req.top_n)
+        result = sel05.recommend(req.category, user_input, own_points=own, top_n=req.top_n)
     except (ValueError, KeyError) as e:
         raise HTTPException(status_code=400, detail=str(e))
+    if isinstance(result, dict):
+        result["ignored_fields"] = ignored
+    return result
 
 
 # ---------------------------------------------------------------- этап 3
