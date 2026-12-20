@@ -5,6 +5,27 @@ typedef JsonMap = Map<String, dynamic>;
 
 class BizMapApiService {
   static final Map<String, JsonMap> _districtStats = {
+    'Алмазарский район': {
+      'population': 398200,
+      'ppIndex': 1.24,
+      'activeBiz': 6120,
+      'avgRent': 17.5,
+      'growth': 13.8,
+    },
+    'Бектемирский район': {
+      'population': 58400,
+      'ppIndex': 1.18,
+      'activeBiz': 1890,
+      'avgRent': 14.2,
+      'growth': 15.1,
+    },
+    'Мирабадский район': {
+      'population': 149800,
+      'ppIndex': 1.45,
+      'activeBiz': 5310,
+      'avgRent': 23.1,
+      'growth': 15.7,
+    },
     'Мирзо-Улугбекский район': {
       'population': 323100,
       'ppIndex': 1.34,
@@ -12,19 +33,19 @@ class BizMapApiService {
       'avgRent': 21.5,
       'growth': 14.8,
     },
-    'Юнусабадский район': {
-      'population': 366900,
-      'ppIndex': 1.28,
-      'activeBiz': 7410,
-      'avgRent': 18.9,
-      'growth': 12.4,
+    'Сергелийский район': {
+      'population': 164500,
+      'ppIndex': 1.16,
+      'activeBiz': 3450,
+      'avgRent': 15.0,
+      'growth': 16.4,
     },
-    'Яккасарайский район': {
-      'population': 134200,
-      'ppIndex': 1.41,
-      'activeBiz': 4920,
-      'avgRent': 22.4,
-      'growth': 16.1,
+    'Учтепинский район': {
+      'population': 294800,
+      'ppIndex': 1.21,
+      'activeBiz': 5180,
+      'avgRent': 16.8,
+      'growth': 12.9,
     },
     'Чиланзарский район': {
       'population': 275100,
@@ -40,12 +61,33 @@ class BizMapApiService {
       'avgRent': 19.8,
       'growth': 13.5,
     },
-    'Мирабадский район': {
-      'population': 149800,
-      'ppIndex': 1.45,
-      'activeBiz': 5310,
-      'avgRent': 23.1,
-      'growth': 15.7,
+    'Юнусабадский район': {
+      'population': 366900,
+      'ppIndex': 1.28,
+      'activeBiz': 7410,
+      'avgRent': 18.9,
+      'growth': 12.4,
+    },
+    'Яккасарайский район': {
+      'population': 134200,
+      'ppIndex': 1.41,
+      'activeBiz': 4920,
+      'avgRent': 22.4,
+      'growth': 16.1,
+    },
+    'Янгихаётский район': {
+      'population': 162300,
+      'ppIndex': 1.14,
+      'activeBiz': 2410,
+      'avgRent': 14.5,
+      'growth': 17.8,
+    },
+    'Яшнабадский район': {
+      'population': 296400,
+      'ppIndex': 1.26,
+      'activeBiz': 5640,
+      'avgRent': 18.1,
+      'growth': 14.6,
     },
   };
 

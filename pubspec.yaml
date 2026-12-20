@@ -1,5 +1,5 @@
 name: opendatahackaton
-description: "A new Flutter project."
+description: "BizMap - Open Data Business Location & Financing Assistant"
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -13,6 +13,7 @@ dependencies:
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
   http: ^1.7.0
+  web: ^1.1.0
 
 dev_dependencies:
   flutter_test:

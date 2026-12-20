@@ -3,7 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../core/app_colors.dart';
 import '../models/data_item.dart';
-import '../services/api_service.dart';
+import '../services/bizmap_state.dart';
 import 'analytics_screen.dart';
 import 'auth_screen.dart';
 import 'financing_screen.dart';
@@ -20,12 +20,26 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedNavIndex = 0;
   String _selectedCity = 'Ташкент';
-  String? _selectedBusinessCategory;
-  String? _selectedDistrict;
-  String? _selectedSpaceType;
-  final _budgetController = TextEditingController();
-  final _areaController = TextEditingController();
-  final _termController = TextEditingController();
+  String _selectedBusinessCategory = 'Аптеки';
+  bool _showAdvanced = false;
+  bool _isAnalyzing = false;
+
+  // Обязательные и базовые поля Этапа 2
+  final _avgCheckController = TextEditingController(text: '65000');
+  final _rentMonthController = TextEditingController(text: '12000000');
+  final _fotMonthController = TextEditingController(text: '18000000');
+  final _areaController = TextEditingController(text: '60');
+  final _investmentController = TextEditingController(text: '150000000');
+
+  // Дополнительные поля Этапа 2
+  final _otherFixedController = TextEditingController(text: '3000000');
+  final _varShareController = TextEditingController(text: '70');
+  final _existingCoordsController = TextEditingController();
+
+  // Динамические поля мощности по категориям
+  final _capField1Controller = TextEditingController(text: '2');
+  final _capField2Controller = TextEditingController(text: '110');
+  final _capField3Controller = TextEditingController(text: '65');
 
   final MapController _mapController = MapController();
   String? _activePinId;
@@ -49,68 +63,174 @@ class _HomeScreenState extends State<HomeScreen> {
     'Образование',
   ];
 
-  final List<String> _districts = const [
-    'Мирзо-Улугбекский район',
-    'Юнусабадский район',
-    'Яккасарайский район',
-    'Чиланзарский район',
-    'Шайхантахурский район',
-    'Мирабадский район',
-  ];
-
-  final List<String> _spaceTypes = const [
-    'Торговое помещение',
-    'Офисное помещение',
-    'Стрит-ритейл (1 этаж)',
-    'Помещение в ТРЦ',
-  ];
+  static const Map<String, String> _categoryToApi = {
+    'Кафе и рестораны': 'food',
+    'Магазины': 'shops',
+    'Аптеки': 'pharmacy',
+    'Салоны красоты': 'beauty',
+    'Медицина': 'clinics',
+    'Образование': 'education',
+  };
 
   @override
   void initState() {
     super.initState();
+    _applyCategoryDefaults(_selectedBusinessCategory);
     _loadPreviewLocations();
   }
 
   @override
   void dispose() {
-    _budgetController.dispose();
+    _avgCheckController.dispose();
+    _rentMonthController.dispose();
+    _fotMonthController.dispose();
     _areaController.dispose();
-    _termController.dispose();
+    _investmentController.dispose();
+    _otherFixedController.dispose();
+    _varShareController.dispose();
+    _existingCoordsController.dispose();
+    _capField1Controller.dispose();
+    _capField2Controller.dispose();
+    _capField3Controller.dispose();
     _mapController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadPreviewLocations() async {
-    try {
-      final budget = int.tryParse(_budgetController.text.trim());
-      final area = double.tryParse(_areaController.text.trim());
-      final data = await BizMapApiService.fetchLocations(
-        city: _selectedCity,
-        category: _selectedBusinessCategory,
-        district: _selectedDistrict,
-        maxBudget: budget,
-        targetArea: area,
-      );
-      if (mounted && data.isNotEmpty) {
-        setState(() => _serverLocations = data);
+  void _applyCategoryDefaults(String category) {
+    switch (category) {
+      case 'Кафе и рестораны':
+        _avgCheckController.text = '85000';
+        _varShareController.text = '35';
+        _capField1Controller.text = '30';
+        _capField2Controller.text = '3.0';
+        break;
+      case 'Магазины':
+        _avgCheckController.text = '55000';
+        _varShareController.text = '70';
+        _capField1Controller.text = '1.8';
+        break;
+      case 'Аптеки':
+        _avgCheckController.text = '65000';
+        _varShareController.text = '70';
+        _capField1Controller.text = '2';
+        _capField2Controller.text = '110';
+        break;
+      case 'Салоны красоты':
+        _avgCheckController.text = '120000';
+        _varShareController.text = '25';
+        _capField1Controller.text = '4';
+        _capField2Controller.text = '10';
+        _capField3Controller.text = '65';
+        break;
+      case 'Медицина':
+        _avgCheckController.text = '180000';
+        _varShareController.text = '30';
+        _capField1Controller.text = '3';
+        _capField2Controller.text = '12';
+        break;
+      case 'Образование':
+        _avgCheckController.text = '650000';
+        _varShareController.text = '20';
+        _capField1Controller.text = '6';
+        _capField2Controller.text = '10';
+        break;
+    }
+  }
+
+  List<List<double>> _parseExistingPoints(String raw) {
+    final result = <List<double>>[];
+    for (final line in raw.split(';')) {
+      final parts = line.trim().split(',');
+      if (parts.length == 2) {
+        final lat = double.tryParse(parts[0].trim());
+        final lon = double.tryParse(parts[1].trim());
+        if (lat != null && lon != null) {
+          result.add([lat, lon]);
+        }
       }
-    } catch (_) {
-      // Фоллбэк на локальные данные, если сервер недоступен
+    }
+    return result;
+  }
+
+  Future<void> _loadPreviewLocations() async {
+    final apiCat = _categoryToApi[_selectedBusinessCategory] ?? 'pharmacy';
+    final avgCheck = double.tryParse(_avgCheckController.text.trim()) ?? 65000;
+    final rentMonth =
+        double.tryParse(_rentMonthController.text.trim()) ?? 12000000;
+    final fotMonth =
+        double.tryParse(_fotMonthController.text.trim()) ?? 18000000;
+    final area = double.tryParse(_areaController.text.trim()) ?? 60;
+    final investment =
+        double.tryParse(_investmentController.text.trim()) ?? 150000000;
+    final otherFixed =
+        double.tryParse(_otherFixedController.text.trim()) ?? 3000000;
+    final varSharePct =
+        double.tryParse(_varShareController.text.trim()) ?? 70;
+    final varShare = (varSharePct > 1 ? varSharePct / 100.0 : varSharePct)
+        .clamp(0.0, 0.95);
+    final existingPoints =
+        _parseExistingPoints(_existingCoordsController.text);
+
+    final f1 = double.tryParse(_capField1Controller.text.trim());
+    final f2 = double.tryParse(_capField2Controller.text.trim());
+    final f3 = double.tryParse(_capField3Controller.text.trim());
+
+    await BizMapController.instance.fetchRecommendations(
+      newCategory: apiCat,
+      newAvgCheck: avgCheck,
+      newAreaM2: area,
+      newRentMonth: rentMonth,
+      newFotMonth: fotMonth,
+      newOtherFixedMonth: otherFixed,
+      newVarShare: varShare,
+      newInvestment: investment,
+      newSeats: apiCat == 'food' ? (f1?.toInt() ?? 30) : null,
+      newTurnsPerDay: apiCat == 'food' ? (f2 ?? 3.0) : null,
+      newChecksPerM2Day: apiCat == 'shops' ? (f1 ?? 1.8) : null,
+      newTills: apiCat == 'pharmacy' ? (f1?.toInt() ?? 2) : null,
+      newChecksPerTillDay: apiCat == 'pharmacy' ? (f2?.toInt() ?? 110) : null,
+      newChairs: apiCat == 'beauty' ? (f1?.toInt() ?? 4) : null,
+      newHoursPerDay: apiCat == 'beauty' ? (f2?.toInt() ?? 10) : null,
+      newUtilization: apiCat == 'beauty'
+          ? ((f3 != null && f3 > 1 ? f3 / 100.0 : (f3 ?? 0.65)))
+          : null,
+      newRooms: apiCat == 'clinics' ? (f1?.toInt() ?? 3) : null,
+      newVisitsPerRoomDay: apiCat == 'clinics' ? (f2?.toInt() ?? 12) : null,
+      newGroups: apiCat == 'education' ? (f1?.toInt() ?? 6) : null,
+      newGroupSize: apiCat == 'education' ? (f2?.toInt() ?? 10) : null,
+      newExistingPoints: existingPoints,
+    );
+
+    final apiZones = BizMapController.instance.zones;
+    if (mounted && apiZones.isNotEmpty) {
+      setState(() {
+        _serverLocations = apiZones.map((z) {
+          final score = (96 - (z.rank - 1) * 4).clamp(72, 98);
+          return BusinessLocation(
+            id: z.cellId,
+            title: 'Топ-${z.rank} • ${z.district}',
+            category: _selectedBusinessCategory,
+            city: 'Ташкент',
+            district: z.district,
+            address: '${z.district} (${z.cellId})',
+            spaceType: 'Стрит-ритейл (1 этаж)',
+            rentTerm: z.why.isNotEmpty ? z.why.first : 'Высокий спрос',
+            priceUsd: (rentMonth / 12800).round(),
+            areaSqm: area,
+            matchScore: score,
+            isVerified: true,
+            mapX: 0.5,
+            mapY: 0.5,
+            lat: z.lat,
+            lng: z.lon,
+          );
+        }).toList();
+      });
     }
   }
 
   List<BusinessLocation> get _visiblePins {
-    return _serverLocations.where((loc) {
-      if (loc.city != _selectedCity) return false;
-      if (_selectedBusinessCategory != null &&
-          loc.category != _selectedBusinessCategory) {
-        return false;
-      }
-      if (_selectedDistrict != null && loc.district != _selectedDistrict) {
-        return false;
-      }
-      return true;
-    }).toList();
+    return _serverLocations.where((loc) => loc.city == _selectedCity).toList();
   }
 
   Color _scoreColor(int score) {
@@ -130,11 +250,28 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _runAnalysis() {
-    _loadPreviewLocations();
-    setState(() {
-      _selectedNavIndex = 1;
-    });
+  Future<void> _runAnalysis() async {
+    if (_avgCheckController.text.trim().isEmpty ||
+        _rentMonthController.text.trim().isEmpty ||
+        _fotMonthController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Заполните обязательные поля: Средний чек, Аренда в месяц и ФОТ',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isAnalyzing = true);
+    await _loadPreviewLocations();
+    if (mounted) {
+      setState(() {
+        _isAnalyzing = false;
+        _selectedNavIndex = 1;
+      });
+    }
   }
 
   Widget _buildActiveBody(bool isMobile) {
@@ -142,9 +279,11 @@ class _HomeScreenState extends State<HomeScreen> {
       case 1:
         return AnalyticsScreen(
           selectedCity: _selectedCity,
-          selectedCategory: _selectedBusinessCategory ?? 'Все категории',
-          selectedDistrict: _selectedDistrict ?? 'Все районы',
-          budgetUsd: int.tryParse(_budgetController.text.trim()),
+          selectedCategory: _selectedBusinessCategory,
+          budgetUsd: ((double.tryParse(_rentMonthController.text.trim()) ??
+                      12000000) /
+                  12800)
+              .round(),
           areaSqm: double.tryParse(_areaController.text.trim()),
         );
       case 2:
@@ -179,170 +318,380 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   _buildAnalyzerForm(),
                   const SizedBox(height: 20),
-                  SizedBox(height: 340, child: _buildMapPreview()),
+                  SizedBox(height: 360, child: _buildMapPreview()),
                 ],
               )
-            : SizedBox(
-                height: 350,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(flex: 11, child: _buildAnalyzerForm()),
-                    const SizedBox(width: 24),
-                    Expanded(flex: 12, child: _buildMapPreview()),
-                  ],
-                ),
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 12, child: _buildAnalyzerForm()),
+                  const SizedBox(width: 24),
+                  Expanded(
+                    flex: 11,
+                    child: SizedBox(
+                      height: _showAdvanced ? 540 : 425,
+                      child: _buildMapPreview(),
+                    ),
+                  ),
+                ],
               ),
       ),
     );
   }
 
-  Widget _buildAnalyzerForm() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _buildCategoryCapacityRow() {
+    switch (_selectedBusinessCategory) {
+      case 'Кафе и рестораны':
+        return Row(
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryLight,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.storefront_rounded,
-                      color: AppColors.primary,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: _selectedBusinessCategory,
-                        isExpanded: true,
-                        hint: const Text(
-                          'Выберите категорию бизнеса',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        icon: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: AppColors.textSecondary,
-                        ),
-                        items: _businessCategories
-                            .map(
-                              (cat) => DropdownMenuItem(
-                                value: cat,
-                                child: Text(
-                                  cat,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (val) {
-                          setState(() => _selectedBusinessCategory = val);
-                          _loadPreviewLocations();
-                        },
-                      ),
-                    ),
-                  ),
-                ],
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Посадочных мест',
+                controller: _capField1Controller,
+                icon: Icons.chair_alt_rounded,
+                hint: '30',
               ),
             ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildDropdownBox(
-                    icon: Icons.location_on_outlined,
-                    hint: 'Район города',
-                    value: _selectedDistrict,
-                    items: _districts,
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Оборотов места/день',
+                controller: _capField2Controller,
+                icon: Icons.sync_rounded,
+                hint: '3.0',
+              ),
+            ),
+          ],
+        );
+      case 'Магазины':
+        return _buildLabeledInput(
+          label: 'Чеков на 1 м² в день',
+          controller: _capField1Controller,
+          icon: Icons.receipt_long_rounded,
+          hint: '1.8',
+        );
+      case 'Аптеки':
+        return Row(
+          children: [
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Число касс',
+                controller: _capField1Controller,
+                icon: Icons.point_of_sale_rounded,
+                hint: '2',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Чеков на кассу/день',
+                controller: _capField2Controller,
+                icon: Icons.receipt_rounded,
+                hint: '110',
+              ),
+            ),
+          ],
+        );
+      case 'Салоны красоты':
+        return Row(
+          children: [
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Кресел',
+                controller: _capField1Controller,
+                icon: Icons.event_seat_rounded,
+                hint: '4',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Часов/день',
+                controller: _capField2Controller,
+                icon: Icons.schedule_rounded,
+                hint: '10',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Загрузка %',
+                controller: _capField3Controller,
+                icon: Icons.pie_chart_outline_rounded,
+                hint: '65',
+              ),
+            ),
+          ],
+        );
+      case 'Медицина':
+        return Row(
+          children: [
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Кабинетов',
+                controller: _capField1Controller,
+                icon: Icons.medical_services_outlined,
+                hint: '3',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Приёмов на каб./день',
+                controller: _capField2Controller,
+                icon: Icons.people_outline_rounded,
+                hint: '12',
+              ),
+            ),
+          ],
+        );
+      case 'Образование':
+        return Row(
+          children: [
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Число групп',
+                controller: _capField1Controller,
+                icon: Icons.groups_outlined,
+                hint: '6',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Размер группы',
+                controller: _capField2Controller,
+                icon: Icons.person_add_alt_1_outlined,
+                hint: '10',
+              ),
+            ),
+          ],
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  Widget _buildAnalyzerForm() {
+    final avgCheckLabel = _selectedBusinessCategory == 'Образование'
+        ? 'Оплата в месяц (сум) *'
+        : _selectedBusinessCategory == 'Салоны красоты'
+            ? 'Чек за час кресла (сум) *'
+            : 'Средний чек (сум) *';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 1. Категория бизнеса
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryLight,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.storefront_rounded,
+                  color: AppColors.primary,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _selectedBusinessCategory,
+                    isExpanded: true,
+                    icon: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: AppColors.textSecondary,
+                    ),
+                    items: _businessCategories
+                        .map(
+                          (cat) => DropdownMenuItem(
+                            value: cat,
+                            child: Text(
+                              cat,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
                     onChanged: (val) {
-                      setState(() => _selectedDistrict = val);
-                      _loadPreviewLocations();
+                      if (val != null) {
+                        setState(() {
+                          _selectedBusinessCategory = val;
+                          _applyCategoryDefaults(val);
+                        });
+                        _loadPreviewLocations();
+                      }
                     },
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildDropdownBox(
-                    icon: Icons.business_center_outlined,
-                    hint: 'Формат точки',
-                    value: _selectedSpaceType,
-                    items: _spaceTypes,
-                    onChanged: (val) =>
-                        setState(() => _selectedSpaceType = val),
-                  ),
-                ),
-              ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 2. Средний чек + Площадь
+        Row(
+          children: [
+            Expanded(
+              child: _buildLabeledInput(
+                label: avgCheckLabel,
+                controller: _avgCheckController,
+                icon: Icons.payments_outlined,
+                hint: '65000',
+              ),
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildInputBox(
-                    controller: _budgetController,
-                    icon: Icons.attach_money_rounded,
-                    hint: 'Бюджет (\$/мес)',
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => _loadPreviewLocations(),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildInputBox(
-                    controller: _areaController,
-                    icon: Icons.bar_chart_rounded,
-                    hint: 'Площадь (м²)',
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => _loadPreviewLocations(),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            FractionallySizedBox(
-              alignment: Alignment.centerLeft,
-              widthFactor: 0.485,
-              child: _buildInputBox(
-                controller: _termController,
-                icon: Icons.calendar_today_outlined,
-                hint: 'Срок (мес.)',
-                keyboardType: TextInputType.number,
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Площадь (м²)',
+                controller: _areaController,
+                icon: Icons.square_foot_rounded,
+                hint: '60',
               ),
             ),
           ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 10),
+
+        // 3. Аренда + ФОТ (обязательные)
+        Row(
+          children: [
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Аренда в мес. (сум) *',
+                controller: _rentMonthController,
+                icon: Icons.home_work_outlined,
+                hint: '12000000',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'ФОТ в мес. (сум) *',
+                controller: _fotMonthController,
+                icon: Icons.badge_outlined,
+                hint: '18000000',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        // 4. Вложения + Доля переменных затрат (%)
+        Row(
+          children: [
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Вложения (сум)',
+                controller: _investmentController,
+                icon: Icons.account_balance_wallet_outlined,
+                hint: '150000000',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildLabeledInput(
+                label: 'Переменные затраты (%)',
+                controller: _varShareController,
+                icon: Icons.percent_rounded,
+                hint: '70',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        // 5. Динамические поля мощности выбранной категории
+        _buildCategoryCapacityRow(),
+        const SizedBox(height: 8),
+
+        // 6. Дополнительно: прочие постоянные расходы и текущие точки сети
+        InkWell(
+          onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Icon(
+                  _showAdvanced
+                      ? Icons.expand_less_rounded
+                      : Icons.tune_rounded,
+                  size: 16,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _showAdvanced
+                        ? 'Скрыть доп. параметры'
+                        : 'Доп. параметры: прочие расходы, текущие точки сети',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_showAdvanced) ...[
+          const SizedBox(height: 8),
+          _buildLabeledInput(
+            label: 'Прочие постоянные расходы в мес. (сум)',
+            controller: _otherFixedController,
+            icon: Icons.receipt_outlined,
+            hint: '3000000',
+          ),
+          const SizedBox(height: 8),
+          _buildLabeledInput(
+            label: 'Координаты текущих точек (если расширение: lat, lon; ...)',
+            controller: _existingCoordsController,
+            icon: Icons.add_location_alt_outlined,
+            hint: '41.3111, 69.2797; 41.2946, 69.2615',
+            isNumeric: false,
+          ),
+        ],
+        const SizedBox(height: 16),
+
         SizedBox(
-          height: 50,
+          height: 48,
           child: ElevatedButton.icon(
-            onPressed: _runAnalysis,
-            icon: const Icon(Icons.auto_awesome_rounded, size: 19),
-            label: const Text(
-              'Анализировать',
-              style: TextStyle(
+            onPressed: _isAnalyzing ? null : _runAnalysis,
+            icon: _isAnalyzing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.auto_awesome_rounded, size: 19),
+            label: Text(
+              _isAnalyzing ? 'Рассчитываем ячейки...' : 'Анализировать',
+              style: const TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
               ),
@@ -361,98 +710,57 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildDropdownBox({
-    required IconData icon,
-    required String hint,
-    required String? value,
-    required List<String> items,
-    required ValueChanged<String?> onChanged,
-  }) {
-    return Container(
-      height: 46,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: AppColors.textMuted),
-          const SizedBox(width: 8),
-          Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: value,
-                isExpanded: true,
-                hint: Text(
-                  hint,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-                icon: const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 18,
-                  color: AppColors.textMuted,
-                ),
-                items: items
-                    .map(
-                      (e) => DropdownMenuItem(
-                        value: e,
-                        child: Text(
-                          e,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: onChanged,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInputBox({
+  Widget _buildLabeledInput({
+    required String label,
     required TextEditingController controller,
     required IconData icon,
     required String hint,
-    TextInputType? keyboardType,
-    ValueChanged<String>? onChanged,
+    bool isNumeric = true,
   }) {
-    return SizedBox(
-      height: 46,
-      child: TextField(
-        controller: controller,
-        keyboardType: keyboardType,
-        onChanged: onChanged,
-        style: const TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: const TextStyle(fontSize: 13, color: AppColors.textMuted),
-          prefixIcon: Icon(icon, size: 18, color: AppColors.textMuted),
-          filled: true,
-          fillColor: const Color(0xFFF8FAFC),
-          contentPadding: EdgeInsets.zero,
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
           ),
         ),
-      ),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 42,
+          child: TextField(
+            controller: controller,
+            keyboardType: isNumeric
+                ? const TextInputType.numberWithOptions(decimal: true)
+                : TextInputType.text,
+            style:
+                const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle:
+                  const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+              prefixIcon: Icon(icon, size: 16, color: AppColors.textMuted),
+              filled: true,
+              fillColor: const Color(0xFFF8FAFC),
+              contentPadding: EdgeInsets.zero,
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide:
+                    const BorderSide(color: AppColors.primary, width: 1.5),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -475,7 +783,7 @@ class _HomeScreenState extends State<HomeScreen> {
               mapController: _mapController,
               options: MapOptions(
                 initialCenter: initialCenter,
-                initialZoom: 12.2,
+                initialZoom: 11.6,
                 minZoom: 5,
                 maxZoom: 18,
                 onTap: (_, __) => setState(() => _activePinId = null),
@@ -502,11 +810,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     final badgeColor = _scoreColor(loc.matchScore);
                     return Marker(
                       point: LatLng(loc.lat, loc.lng),
-                      width: isSelected ? 225 : 74,
+                      width: isSelected ? 235 : 82,
                       height: isSelected ? 84 : 52,
                       alignment: Alignment.topCenter,
                       child: GestureDetector(
-                        onTap: () => setState(() => _activePinId = loc.id),
+                        onTap: () {
+                          setState(() => _activePinId = loc.id);
+                          final matched = BizMapController.instance.zones
+                              .where((z) => z.cellId == loc.id);
+                          if (matched.isNotEmpty) {
+                            BizMapController.instance.selectZone(matched.first);
+                          }
+                        },
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -530,7 +845,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               child: Text(
                                 isSelected
-                                    ? '${loc.matchScore}\% •${loc.address}'
+                                    ? '${loc.matchScore}% • ${loc.district}'
                                     : '${loc.matchScore}%',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -563,7 +878,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     context,
                     MaterialPageRoute(
                       builder: (_) => MapScreen(
-                        initialCategory: _selectedBusinessCategory ?? 'Все',
+                        initialCategory: _selectedBusinessCategory,
                         initialCity: _selectedCity,
                       ),
                     ),
@@ -595,7 +910,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        '$_selectedCity (${pins.length} точек)',
+                        '$_selectedCity (${pins.length} зон)',
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -650,7 +965,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: Icons.near_me_outlined,
                       onTap: () {
                         setState(() => _activePinId = null);
-                        _mapController.move(initialCenter, 12.2);
+                        _mapController.move(initialCenter, 11.6);
                       },
                     ),
                   ],
@@ -983,7 +1298,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     setState(() => _selectedCity = val);
                     final center = _cityCenters[val];
                     if (center != null) {
-                      _mapController.move(center, 12.2);
+                      _mapController.move(center, 11.6);
                     }
                     _loadPreviewLocations();
                   }
